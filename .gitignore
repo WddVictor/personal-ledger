@@ -1,0 +1,12 @@
+.superpowers/
+.venv/
+build/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+*.db
+*.pdf
+*.csv
+*.xlsx
+reports/
+work/

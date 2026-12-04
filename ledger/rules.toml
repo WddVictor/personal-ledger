@@ -1,0 +1,209 @@
+[[rules]]
+id = "food-meituan"
+priority = 30
+field = "any"
+pattern = "美团"
+category = "餐饮"
+
+[[rules]]
+id = "food-eleme"
+priority = 30
+field = "any"
+pattern = "饿了么"
+category = "餐饮"
+
+[[rules]]
+id = "food-coffee"
+priority = 20
+field = "any"
+pattern = "咖啡"
+category = "餐饮"
+
+[[rules]]
+id = "food-restaurant"
+priority = 15
+field = "any"
+pattern = "餐饮"
+category = "餐饮"
+
+[[rules]]
+id = "transport-didi"
+priority = 30
+field = "any"
+pattern = "滴滴"
+category = "交通"
+
+[[rules]]
+id = "transport-hellobike"
+priority = 30
+field = "any"
+pattern = "哈啰"
+category = "交通"
+
+[[rules]]
+id = "transport-metro"
+priority = 20
+field = "any"
+pattern = "交通卡"
+category = "交通"
+
+[[rules]]
+id = "shopping-jd"
+priority = 20
+field = "any"
+pattern = "京东"
+category = "购物"
+
+[[rules]]
+id = "shopping-taobao"
+priority = 20
+field = "any"
+pattern = "淘宝"
+category = "购物"
+
+[[rules]]
+id = "shopping-xiaohongshu"
+priority = 20
+field = "any"
+pattern = "小红书"
+category = "购物"
+
+[[rules]]
+id = "shopping-closeout"
+priority = 15
+field = "any"
+pattern = "临期清仓"
+category = "日用"
+
+[[rules]]
+id = "shopping-flower"
+priority = 15
+field = "any"
+pattern = "花艺"
+category = "人情"
+
+[[rules]]
+id = "daily-convenience"
+priority = 20
+field = "any"
+pattern = "便利店"
+category = "日用"
+
+[[rules]]
+id = "daily-hema"
+priority = 20
+field = "any"
+pattern = "盒马"
+category = "日用"
+
+[[rules]]
+id = "daily-family-mart"
+priority = 20
+field = "any"
+pattern = "全家"
+category = "日用"
+
+[[rules]]
+id = "daily-lawson"
+priority = 20
+field = "any"
+pattern = "罗森"
+category = "日用"
+
+[[rules]]
+id = "life-haircut"
+priority = 20
+field = "any"
+pattern = "理发"
+category = "生活服务"
+
+[[rules]]
+id = "medical-hospital"
+priority = 30
+field = "any"
+pattern = "医院"
+category = "医疗"
+
+[[rules]]
+id = "medical-pharmacy"
+priority = 30
+field = "any"
+pattern = "药房"
+category = "医疗"
+
+[[rules]]
+id = "communication-mobile"
+priority = 20
+field = "any"
+pattern = "中国移动"
+category = "通讯"
+
+[[rules]]
+id = "income-salary"
+priority = 30
+field = "any"
+pattern = "工资"
+category = "工资"
+
+[[rules]]
+id = "income-housing-fund"
+priority = 30
+field = "any"
+pattern = "公积金"
+category = "公积金"
+
+[[rules]]
+id = "income-refund"
+priority = 40
+field = "any"
+pattern = "退款"
+category = "退款"
+
+[[rules]]
+id = "social-wechat-transfer"
+priority = 20
+field = "any"
+pattern = "微信转账"
+category = "人情"
+
+[[rules]]
+id = "social-wechat-redpacket"
+priority = 20
+field = "any"
+pattern = "微信红包"
+category = "人情"
+
+[[rules]]
+id = "social-group-pay"
+priority = 20
+field = "any"
+pattern = "群收款"
+category = "人情"
+
+[[rules]]
+id = "social-bank-transfer"
+priority = 15
+field = "any"
+pattern = "转账汇款"
+category = "人情"
+
+[[rules]]
+id = "entertainment-steam"
+priority = 20
+field = "any"
+pattern = "Steam"
+category = "娱乐"
+
+[[rules]]
+id = "entertainment-valve"
+priority = 20
+field = "any"
+pattern = "Valve"
+category = "娱乐"
+
+[[rules]]
+id = "fee-service"
+priority = 20
+field = "any"
+pattern = "手续费"
+category = "手续费"
