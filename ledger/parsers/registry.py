@@ -18,6 +18,11 @@ def select_parser(probe: FileProbe) -> ParserSpec:
     for spec in _REGISTRY:
         if spec.detect(probe):
             return spec
+    if probe.suffix == ".pdf":
+        raise UnsupportedFormat(
+            "未识别的 PDF 账单版式；当前支持招行储蓄卡流水和信用卡对账单。"
+            "新银行/新版式需要新增 layout。"
+        )
     raise UnsupportedFormat(
         f"unsupported statement format: suffix={probe.suffix!r}"
     )

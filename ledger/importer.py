@@ -109,10 +109,10 @@ def validate(result: ParseResult) -> ValidationReport:
 
 
 def _ensure_builtin_parsers() -> None:
-    from .parsers import alipay_csv, cmb_pdf, wechat_xlsx
+    from .parsers import alipay_csv, cmb_credit_pdf, cmb_pdf, wechat_xlsx
 
     existing = {spec.key for spec in registered_parsers()}
-    for module in (alipay_csv, wechat_xlsx, cmb_pdf):
+    for module in (alipay_csv, wechat_xlsx, cmb_pdf, cmb_credit_pdf):
         if module.SPEC.key not in existing:
             module.register()
             existing.add(module.SPEC.key)
