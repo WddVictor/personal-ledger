@@ -23,7 +23,7 @@ ledger = "ledger.cli:main"
 include = ["ledger*"]
 
 [tool.setuptools.package-data]
-ledger = ["rules.toml"]
+ledger = ["rules.toml", "web/*.html", "web/*.css", "web/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

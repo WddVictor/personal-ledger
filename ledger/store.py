@@ -155,6 +155,24 @@ CREATE TABLE IF NOT EXISTS decisions (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS funding_account_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    source_keys_json TEXT NOT NULL,
+    canonical_account_id INTEGER NOT NULL REFERENCES accounts(id),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS funding_account_moves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    from_account_id INTEGER NOT NULL,
+    to_account_id INTEGER NOT NULL,
+    rule_id INTEGER REFERENCES funding_account_rules(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -193,6 +211,8 @@ CREATE INDEX IF NOT EXISTS idx_raw_records_import
     ON raw_records (import_id, row_index);
 CREATE INDEX IF NOT EXISTS idx_refund_links_original
     ON refund_links (original_transaction_id);
+CREATE INDEX IF NOT EXISTS idx_funding_account_moves_txn
+    ON funding_account_moves (transaction_id);
 """
 
 
@@ -225,6 +245,10 @@ class Store:
         self.conn.execute(
             "INSERT OR IGNORE INTO schema_migrations(version, applied_at) "
             "VALUES (3, datetime('now'))"
+        )
+        self.conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) "
+            "VALUES (4, datetime('now'))"
         )
         self.conn.executemany(
             "INSERT OR IGNORE INTO categories(id, name, kind) VALUES (?, ?, ?)",

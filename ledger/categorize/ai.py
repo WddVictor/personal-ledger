@@ -4,9 +4,12 @@ import hashlib
 import json
 import os
 import re
+import subprocess
+import sys
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from getpass import getuser
 from pathlib import Path
 from typing import Mapping
 
@@ -18,12 +21,16 @@ from ..store import Store
 from ..matching.review import create_review_item
 
 
+KEYCHAIN_SERVICE = "personal-ledger.ai"
+
+
 @dataclass(frozen=True)
 class AiConfig:
     enabled: bool
     base_url: str
     api_key: str
     model: str
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -33,21 +40,99 @@ class AiSuggestion:
     confidence: float
 
 
+def keychain_account() -> str:
+    return getuser()
+
+
+def keychain_get() -> str:
+    if sys.platform != "darwin":
+        return ""
+    try:
+        completed = subprocess.run(
+            [
+                "security",
+                "find-generic-password",
+                "-a",
+                keychain_account(),
+                "-s",
+                KEYCHAIN_SERVICE,
+                "-w",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return completed.stdout.strip() if completed.returncode == 0 else ""
+
+
+def keychain_set() -> int:
+    """Prompt in the terminal and store the key; never pass it in argv."""
+    if sys.platform != "darwin":
+        return 1
+    try:
+        return subprocess.run(
+            [
+                "security",
+                "add-generic-password",
+                "-U",
+                "-a",
+                keychain_account(),
+                "-s",
+                KEYCHAIN_SERVICE,
+                "-w",
+            ],
+            check=False,
+        ).returncode
+    except OSError:
+        return 1
+
+
+def keychain_clear() -> int:
+    if sys.platform != "darwin":
+        return 1
+    try:
+        completed = subprocess.run(
+            [
+                "security",
+                "delete-generic-password",
+                "-a",
+                keychain_account(),
+                "-s",
+                KEYCHAIN_SERVICE,
+            ],
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return 1
+    return completed.returncode
+
+
 def load_ai_config(
     config_path: Path,
     env: Mapping[str, str] | None = None,
 ) -> AiConfig:
-    env = env or os.environ
+    env = os.environ if env is None else env
     data: dict = {}
     if Path(config_path).exists():
         with Path(config_path).open("rb") as handle:
             data = tomllib.load(handle)
     section = data.get("ai", {})
-    api_key = env.get("LEDGER_AI_API_KEY", "") or str(section.get("api_key", ""))
+    api_key = (
+        env.get("LEDGER_AI_API_KEY", "")
+        or keychain_get()
+        or str(section.get("api_key", ""))
+    )
     base_url = str(section.get("base_url", "https://api.openai.com/v1"))
     model = str(section.get("model", ""))
+    headers = section.get("headers", {})
+    if not isinstance(headers, dict):
+        headers = {}
+    headers = {str(key): str(value) for key, value in headers.items()}
     enabled = bool(section.get("enabled", False)) and bool(api_key) and bool(model)
-    return AiConfig(enabled, base_url, api_key, model)
+    return AiConfig(enabled, base_url, api_key, model, headers)
 
 
 def _normalize(text: str) -> str:
@@ -119,11 +204,80 @@ def _post(config: AiConfig, payload: dict, transport=None) -> dict:
     with httpx.Client(transport=transport, timeout=30.0) as client:
         response = client.post(
             url,
-            headers={"Authorization": f"Bearer {config.api_key}"},
+            headers={
+                "Authorization": f"Bearer {config.api_key}",
+                **config.headers,
+            },
             json=body,
         )
         response.raise_for_status()
         return response.json()
+
+
+def list_models(
+    config: AiConfig,
+    transport=None,
+) -> list[dict[str, str]]:
+    if not config.base_url or not config.api_key:
+        return []
+    with httpx.Client(transport=transport, timeout=15.0) as client:
+        response = client.get(
+            f"{config.base_url.rstrip('/')}/models",
+            headers={
+                "Authorization": f"Bearer {config.api_key}",
+                **config.headers,
+            },
+        )
+        response.raise_for_status()
+        data = response.json()
+    items = data.get("data", []) if isinstance(data, dict) else []
+    models: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        model_id = str(item.get("id") or item.get("slug") or "").strip()
+        if not model_id or model_id in seen:
+            continue
+        seen.add(model_id)
+        name = str(item.get("display_name") or item.get("name") or model_id)
+        models.append({"id": model_id, "name": name})
+    return models
+
+
+def set_ai_model(config_path: Path, model: str) -> None:
+    path = Path(config_path)
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    lines = text.splitlines()
+    section_index = None
+    section_end = len(lines)
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not (stripped.startswith("[") and stripped.endswith("]")):
+            continue
+        if stripped == "[ai]":
+            section_index = index
+        elif section_index is not None:
+            section_end = index
+            break
+
+    model_line = f"model = {json.dumps(model, ensure_ascii=False)}"
+    if section_index is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend(["[ai]", model_line])
+    else:
+        replaced = False
+        for index in range(section_index + 1, section_end):
+            if re.match(r"\s*model\s*=", lines[index]):
+                lines[index] = model_line
+                replaced = True
+                break
+        if not replaced:
+            lines.insert(section_index + 1, model_line)
+
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    path.chmod(0o600)
 
 
 def categorize_unknown(
@@ -267,5 +421,10 @@ __all__ = [
     "build_ai_payload",
     "categorize_unknown",
     "generate_narrative",
+    "keychain_clear",
+    "keychain_get",
+    "keychain_set",
+    "list_models",
     "load_ai_config",
+    "set_ai_model",
 ]

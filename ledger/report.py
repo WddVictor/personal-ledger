@@ -45,7 +45,11 @@ def build_summary(
         for txn in transactions
         if txn.is_successful and _in_range(txn, start, end)
     ]
-    included = [txn for txn in scoped if txn.included_in_stats]
+    included = [
+        txn
+        for txn in scoped
+        if txn.included_in_stats and txn.amount_cents > 0
+    ]
     expense = [txn for txn in included if txn.stats_bucket == StatsBucket.EXPENSE.value]
     income = [txn for txn in included if txn.stats_bucket == StatsBucket.INCOME.value]
 

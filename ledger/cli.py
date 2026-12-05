@@ -3,26 +3,28 @@ from __future__ import annotations
 import argparse
 import calendar
 import json
+import os
 from datetime import date
 from pathlib import Path
 
-from .categorize.rules import apply_rules_to_store, load_rules, set_manual_category
-from .categorize.ai import categorize_unknown, generate_narrative, load_ai_config
+from .categorize.rules import set_manual_category
+from .categorize.ai import (
+    KEYCHAIN_SERVICE,
+    categorize_unknown,
+    generate_narrative,
+    keychain_clear,
+    keychain_get,
+    keychain_set,
+    load_ai_config,
+)
 from .config import ensure_config, resolve_config
 from .doctor import run_doctor
 from .export import export_review, export_transactions
 from .importer import ImportOutcome, import_file
-from .matching.duplicates import apply_match_groups, find_duplicate_groups
-from .matching.refunds import match_refunds, suppress_refund_copies
 from .matching.review import assign_funding, decide, list_review_items
-from .matching.transfers import find_transfer_groups
 from .models import AccountKind
+from .pipeline import run_matching
 from .report import build_summary, write_report
-from .refund_ledger import RefundLedger
-from .refund_adjustment import (
-    create_status_refund_adjustments,
-    sync_refund_categories,
-)
 from .store import Store
 
 
@@ -78,10 +80,15 @@ def build_parser() -> argparse.ArgumentParser:
     categorize.add_argument("category", nargs="?")
     categorize.add_argument("--month", default=None)
 
-    ai = sub.add_parser("ai", parents=[common], help="可选 AI 分类/解读")
-    ai.add_argument("action", choices=["categorize", "narrative"])
+    ai = sub.add_parser("ai", parents=[common], help="可选 AI 分类/解读/key 管理")
+    ai.add_argument("action", choices=["categorize", "narrative", "key"])
+    ai.add_argument("key_action", choices=["set", "status", "clear"], nargs="?")
     ai.add_argument("--month", default=None)
     ai.add_argument("--yes", action="store_true")
+
+    ui = sub.add_parser("ui", parents=[common], help="打开本地对账界面")
+    ui.add_argument("--port", type=int, default=8765)
+    ui.add_argument("--no-open", action="store_true")
 
     sub.add_parser("doctor", parents=[common], help="检查本地账本")
     return parser
@@ -127,23 +134,6 @@ def _import_many(
     allow_mismatch: bool,
 ) -> list[ImportOutcome]:
     return [import_file(store, path, allow_mismatch=allow_mismatch) for path in paths]
-
-
-def _run_matching(store: Store) -> None:
-    apply_match_groups(store, find_transfer_groups(store.list_transactions()))
-    store.commit()
-    apply_match_groups(store, find_duplicate_groups(store.list_transactions()))
-    store.commit()
-    suppress_refund_copies(store)
-    apply_match_groups(
-        store,
-        match_refunds(store.list_transactions(), RefundLedger(store)),
-    )
-    store.commit()
-    apply_rules_to_store(store, load_rules())
-    sync_refund_categories(store)
-    create_status_refund_adjustments(store)
-    store.commit()
 
 
 def _transactions_range(store: Store, month: str | None) -> tuple[date, date]:
@@ -243,7 +233,7 @@ def _cmd_run(args, store: Store, config) -> int:
         }
         for path, outcome in zip(paths, outcomes)
     ]
-    _run_matching(store)
+    run_matching(store)
     start, end = _transactions_range(store, args.month)
     out = args.out or config.reports_dir / (args.month or f"{start}_{end}")
     _write_outputs(store, start, end, out, import_log=import_log)
@@ -311,9 +301,11 @@ def _cmd_categorize(args, store: Store) -> int:
 
 
 def _cmd_ai(args, store: Store, config) -> int:
+    if args.action == "key":
+        return _cmd_ai_key(args, config)
     ai_config = load_ai_config(config.config_path)
     if not ai_config.enabled:
-        print("AI 未启用：在 config.toml 设置 enabled/model，并设置 LEDGER_AI_API_KEY")
+        print("AI 未启用：在 config.toml 设置 enabled/model，并用 ledger ai key set（或环境变量/config.toml）设置 key")
         return 0
     if args.action == "categorize":
         if not args.yes:
@@ -353,6 +345,43 @@ def _cmd_ai(args, store: Store, config) -> int:
     return 0
 
 
+def _cmd_ai_key(args, config) -> int:
+    action = args.key_action or "status"
+    if action == "set":
+        print("把 API key 粘贴到 macOS Keychain 提示中；不会写入 shell 历史。")
+        if keychain_set() == 0:
+            print(f"已保存到 Keychain：{KEYCHAIN_SERVICE}")
+            return 0
+        print("保存失败：需要 macOS Keychain；其他系统用 LEDGER_AI_API_KEY 或 config.toml")
+        return 1
+    if action == "clear":
+        if keychain_clear() == 0:
+            print(f"已删除 Keychain 中的 {KEYCHAIN_SERVICE}")
+        else:
+            print("Keychain 中没有找到 AI key，或删除失败")
+        return 0
+
+    ai_config = load_ai_config(config.config_path)
+    env_key = bool(os.environ.get("LEDGER_AI_API_KEY"))
+    keychain_key = bool(keychain_get())
+    source = (
+        "环境变量"
+        if env_key
+        else "Keychain"
+        if keychain_key
+        else "config.toml"
+        if ai_config.api_key
+        else "未配置"
+    )
+    print(f"AI: {'启用' if ai_config.enabled else '未启用'}")
+    print(f"key: {source}")
+    print(f"model: {ai_config.model or '未设置'}")
+    print(f"base_url: {ai_config.base_url}")
+    if not ai_config.enabled:
+        print("提示：config.toml 需要 enabled=true 和 model；key 可用 key set / 环境变量 / config.toml")
+    return 0
+
+
 def _cmd_doctor(store: Store) -> int:
     problems = run_doctor(store)
     if not problems:
@@ -368,6 +397,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "init":
         return _cmd_init(args)
+    if args.command == "ui":
+        from .web.server import serve
+
+        config = resolve_config(args.data_dir)
+        ensure_config(config)
+        return serve(
+            config,
+            port=args.port,
+            open_browser=not args.no_open,
+        )
     store, config = _open_store(args)
     try:
         if args.command == "import":

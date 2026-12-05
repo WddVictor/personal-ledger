@@ -82,10 +82,18 @@ def list_review_items(
     return items
 
 
-def decide(store: Store, review_id: int, action: str, reason: str = "") -> None:
+def decide(
+    store: Store,
+    review_id: int,
+    action: str,
+    reason: str = "",
+    category: str | None = None,
+) -> None:
     item = store.get_review_item(review_id)
     if item is None:
         raise ValueError(f"review item not found: {review_id}")
+    if item.status != "open":
+        raise ValueError(f"review item is not open: {review_id}")
     transactions = [
         txn
         for txn in (store.get_transaction(subject_id) for subject_id in item.subject_ids)
@@ -96,10 +104,11 @@ def decide(store: Store, review_id: int, action: str, reason: str = "") -> None:
     if action == "confirm":
         if item.type == "funding":
             raise ValueError("funding review requires explicit account assignment")
-        if item.type == "category" and transactions and item.suggestion:
+        chosen_category = category or item.suggestion
+        if item.type == "category" and transactions and chosen_category:
             store.update_transaction(
                 transactions[0].id,
-                category_id=item.suggestion,
+                category_id=chosen_category,
                 category_source="manual",
             )
         elif item.type in {"duplicate", "transfer", "refund"} and transactions:
@@ -150,6 +159,8 @@ def assign_funding(
     item = store.get_review_item(review_id)
     if item is None:
         raise ValueError(f"review item not found: {review_id}")
+    if item.status != "open":
+        raise ValueError(f"review item is not open: {review_id}")
     if item.type != "funding" or len(item.subject_ids) != 1:
         raise ValueError("review item is not a funding review")
     transaction = store.get_transaction(item.subject_ids[0])
@@ -162,8 +173,17 @@ def assign_funding(
         name=name or f"{institution}尾号{tail}" if tail else name,
     )
     account_id = store.get_or_create_account(ref)
+    _assign_funding_account(store, review_id, transaction.id, account_id)
+
+
+def _assign_funding_account(
+    store: Store,
+    review_id: int,
+    transaction_id: int,
+    account_id: int,
+) -> None:
     store.update_transaction(
-        transaction.id,
+        transaction_id,
         funding_account_id=account_id,
     )
     store.conn.execute(
@@ -182,4 +202,30 @@ def assign_funding(
     store.commit()
 
 
-__all__ = ["assign_funding", "create_review_item", "decide", "list_review_items"]
+def assign_funding_account(store: Store, review_id: int, account_id: int) -> None:
+    item = store.get_review_item(review_id)
+    if item is None:
+        raise ValueError(f"review item not found: {review_id}")
+    if item.status != "open":
+        raise ValueError(f"review item is not open: {review_id}")
+    if item.type != "funding" or len(item.subject_ids) != 1:
+        raise ValueError("review item is not a funding review")
+    account = store.conn.execute(
+        "SELECT id FROM accounts WHERE id = ?",
+        (account_id,),
+    ).fetchone()
+    if account is None:
+        raise ValueError(f"account not found: {account_id}")
+    transaction = store.get_transaction(item.subject_ids[0])
+    if transaction is None:
+        raise ValueError("funding review subject not found")
+    _assign_funding_account(store, review_id, transaction.id, account_id)
+
+
+__all__ = [
+    "assign_funding",
+    "assign_funding_account",
+    "create_review_item",
+    "decide",
+    "list_review_items",
+]

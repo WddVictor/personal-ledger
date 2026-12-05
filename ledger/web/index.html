@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>个人账本 · 对账</title>
+    <link rel="stylesheet" href="/app.css">
+  </head>
+  <body>
+    <div id="ledger-workbench">
+      <header class="appbar">
+        <div class="brand">
+          <span class="brand-mark"><i data-lucide="notebook-tabs" aria-hidden="true"></i></span>
+          <span class="brand-name">个人账本</span>
+          <span class="local-pill"><span class="dot"></span>本地</span>
+        </div>
+        <nav class="view-tabs" aria-label="视图">
+          <button
+            class="view-tab is-active"
+            id="tab-review"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-review"
+            data-view-tab="review"
+          >
+            对账
+          </button>
+          <button
+            class="view-tab"
+            id="tab-report"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-report"
+            data-view-tab="report"
+          >
+            月报
+          </button>
+          <button
+            class="view-tab"
+            id="tab-rules"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-rules"
+            data-view-tab="rules"
+          >
+            规则
+          </button>
+        </nav>
+        <div class="appbar-right">
+          <button
+            type="button"
+            class="btn btn-sm config-open"
+            id="open-config"
+            title="打开当前数据目录的 config.toml"
+          >
+            <i data-lucide="settings" aria-hidden="true"></i>配置
+          </button>
+          <span class="appbar-sep" aria-hidden="true"></span>
+          <label class="period" for="month-select">
+            账期
+            <select class="month-select" id="month-select" aria-label="账期" disabled></select>
+          </label>
+          <span class="appbar-sep" aria-hidden="true"></span>
+          <span class="privacy">
+            <i data-lucide="shield-check" aria-hidden="true"></i>未联网
+          </span>
+        </div>
+      </header>
+
+      <div id="panel-review" role="tabpanel" aria-labelledby="tab-review">
+        <div class="contextbar">
+          <div class="metrics" aria-label="当前账本，含未确认项" title="当前账本含未确认项，处理后会变化">
+            <div class="metric"><span>收入</span><strong id="metric-income">—</strong></div>
+            <div class="metric"><span>支出</span><strong id="metric-expense">—</strong></div>
+            <div class="metric"><span>净结余</span><strong id="metric-net">—</strong></div>
+            <div class="metric is-attention">
+              <span>待确认</span><strong id="metric-pending">—</strong>
+            </div>
+          </div>
+          <div class="progress-block">
+            <div class="progress-copy">
+              <span id="progress-copy-text">正在读取…</span>
+              <span id="progress-pct">—</span>
+            </div>
+            <div
+              class="progress-track"
+              role="progressbar"
+              aria-label="对账进度"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+              id="progressbar"
+            >
+              <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="workspace">
+          <aside class="rail" aria-label="待确认队列">
+            <div class="rail-head">
+              <div>
+                <h2>待确认</h2>
+                <p>对账工作台</p>
+              </div>
+              <div class="rail-actions">
+                <button
+                  type="button"
+                  class="btn btn-sm import-open"
+                  id="open-import"
+                  title="导入微信 / 支付宝 / 招行账单"
+                >
+                  <i data-lucide="upload" aria-hidden="true"></i>导入
+                </button>
+                <span class="count-badge" id="pending-count">—</span>
+              </div>
+            </div>
+            <div class="filters" id="filters" aria-label="按类型筛选"></div>
+            <div class="queue-head">
+              <span>队列</span>
+              <span id="queue-hint">正在读取</span>
+            </div>
+            <div class="queue" id="queue"></div>
+          </aside>
+          <main class="work">
+            <div id="card-wrap"></div>
+            <div class="recent" id="recent" aria-live="polite"></div>
+          </main>
+        </div>
+      </div>
+
+      <div id="panel-report" role="tabpanel" aria-labelledby="tab-report" hidden>
+        <div class="report" id="report-view"></div>
+      </div>
+
+      <div id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden>
+        <div class="rules" id="rules-view"></div>
+      </div>
+
+      <dialog id="import-dialog" class="import-dialog" aria-labelledby="import-title">
+        <div class="import-shell">
+          <div class="import-head">
+            <div>
+              <p class="eyebrow">本地导入</p>
+              <h2 id="import-title">导入账单</h2>
+              <p>支持微信个人对账 XLSX、支付宝 CSV、招行储蓄卡 / 信用卡 PDF。临时文件导入后删除。</p>
+            </div>
+            <button type="button" class="import-close" data-close-import aria-label="关闭导入">
+              <i data-lucide="x" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div
+            class="import-drop"
+            id="import-drop"
+            role="button"
+            tabindex="0"
+            aria-label="选择或拖入账单文件"
+          >
+            <span class="import-drop-icon"><i data-lucide="upload" aria-hidden="true"></i></span>
+            <strong>拖入账单，或点击选择</strong>
+            <span>可一次选多个文件 · 单个不超过 40MB</span>
+            <input type="file" id="import-files" accept=".xlsx,.csv,.pdf" multiple hidden>
+          </div>
+          <div class="import-file-list" id="import-file-list"></div>
+          <label class="import-check">
+            <input type="checkbox" id="allow-mismatch">
+            <span>允许汇总不一致（不推荐；仅用于已知口径差异）</span>
+          </label>
+          <div class="import-actions">
+            <button type="button" class="btn" data-close-import>取消</button>
+            <button type="button" class="btn btn-primary" id="start-import" disabled>
+              <i data-lucide="upload" aria-hidden="true"></i>开始导入
+            </button>
+          </div>
+          <div class="import-results" id="import-results" aria-live="polite"></div>
+        </div>
+      </dialog>
+
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+        <span class="toast-icon"><i data-lucide="check" aria-hidden="true"></i></span>
+        <span class="toast-text" id="toast-text"></span>
+      </div>
+    </div>
+
+    <noscript>
+      <p style="padding: 24px; font-family: sans-serif">这个界面需要启用 JavaScript。</p>
+    </noscript>
+    <script src="/icons.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

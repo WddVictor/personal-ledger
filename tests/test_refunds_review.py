@@ -1,3 +1,5 @@
+import pytest
+
 from ledger.matching.refunds import (
     match_refunds,
     suppress_refund_copies,
@@ -5,9 +7,9 @@ from ledger.matching.refunds import (
 )
 from ledger.refund_ledger import RefundLedger
 from ledger.matching.review import create_review_item, decide, list_review_items
-from ledger.matching.review import assign_funding
+from ledger.matching.review import assign_funding, assign_funding_account
 from ledger.matching.duplicates import MatchCandidate, apply_match_groups
-from ledger.models import Direction, Platform
+from ledger.models import AccountKind, AccountRef, Direction, Platform
 from tests.factories import insert_txn, make_txn
 
 
@@ -233,6 +235,57 @@ def test_assign_funding_resolves_review_and_sets_transaction(store):
     )
     assert store.get_transaction(txn_id).funding_account_tail == "1234"
     assert store.get_review_item(item_id).status == "confirmed"
+
+
+def test_category_confirm_uses_explicit_category(store):
+    txn_id = insert_txn(store, make_txn(id=1, counterparty="美团外卖"))
+    item_id = create_review_item(
+        store,
+        type="category",
+        subject_ids=[txn_id],
+        suggestion="餐饮",
+    )
+    decide(store, item_id, "confirm", category="交通")
+    assert store.get_transaction(txn_id).category_id == "交通"
+    assert store.get_review_item(item_id).status == "confirmed"
+
+
+def test_assign_funding_account_uses_existing_account(store):
+    account_id = store.get_or_create_account(
+        AccountRef(AccountKind.BANK_CARD, institution="招商银行", tail="1234")
+    )
+    txn_id = insert_txn(store, make_txn(id=1, counterparty="未知支付方式"))
+    item_id = create_review_item(
+        store,
+        type="funding",
+        subject_ids=[txn_id],
+        suggestion="assign funding account",
+    )
+    assign_funding_account(store, item_id, account_id)
+    txn = store.get_transaction(txn_id)
+    assert txn.funding_account_id == account_id
+    assert txn.funding_account_kind == "bank_card"
+    assert txn.funding_account_tail == "1234"
+    assert store.get_review_item(item_id).status == "confirmed"
+
+
+def test_review_cannot_be_confirmed_twice(store):
+    txn_id = insert_txn(store, make_txn(id=1, counterparty="美团外卖"))
+    item_id = create_review_item(store, "category", [txn_id], "餐饮")
+    decide(store, item_id, "confirm")
+    with pytest.raises(ValueError, match="not open"):
+        decide(store, item_id, "confirm")
+
+
+def test_funding_review_cannot_be_reassigned_after_confirm(store):
+    account_id = store.get_or_create_account(
+        AccountRef(AccountKind.BANK_CARD, institution="招商银行", tail="1234")
+    )
+    txn_id = insert_txn(store, make_txn(id=1, counterparty="未知支付方式"))
+    item_id = create_review_item(store, "funding", [txn_id], "assign")
+    assign_funding_account(store, item_id, account_id)
+    with pytest.raises(ValueError, match="not open"):
+        assign_funding_account(store, item_id, account_id)
 
 
 def test_staged_refunds_never_exceed_original(store):
